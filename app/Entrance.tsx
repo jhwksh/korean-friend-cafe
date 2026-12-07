@@ -13,11 +13,13 @@ export default function Entrance({ children }: { children: React.ReactNode }) {
   const { t } = useLanguage();
   // 📊 로그인 화면까지 온 사람을 센다 (로그인 때문에 몇 명이 돌아가는지 알려고)
   useEffect(() => {
-    if (enabled && ready && !user) trackOnce("entrance");
+    if (enabled && ready) trackOnce("entrance");
   }, [enabled, ready, user]);
 
   // 로그인 기능이 꺼져 있거나(키 없음), 로그인했으면 카페를 보여 준다
-  if (!enabled || user) return <>{children}</>;
+  // 2026-12 변경: 로그인 없이 바로 입장 (로그인은 선택. 상단 LoginBar에서 할 수 있음)
+  const LOGIN_REQUIRED = false;
+  if (!LOGIN_REQUIRED || !enabled || user) return <>{children}</>;
 
   return (
     <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#1f2a44] p-4">
