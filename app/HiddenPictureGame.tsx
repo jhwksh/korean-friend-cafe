@@ -3,7 +3,8 @@
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "./LanguageProvider";
-import { speak } from "./sound";
+import { speakAlong } from "./sound";
+import { Words } from "./SpeakLine";
 import type { Line } from "./surprises";
 import { track } from "./tracking";
 
@@ -126,6 +127,7 @@ export default function HiddenPictureGame() {
   const [misses, setMisses] = useState(0);
   const [found, setFound] = useState<FrameId | null>(null); // 방금 맞힌 액자 (잠깐 초록 테두리)
   const [busy, setBusy] = useState(false); // 맞힌 뒤 다음 문제로 넘어가는 동안
+  const [at, setAt] = useState(-1); // 🖍️ 읽고 있는 낱말 번호 (형광펜이 따라간다)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 📱 액자 벽 확대: 두 손가락으로 벌리면 크게, 크게 본 상태에서 한 손가락으로 밀기
@@ -200,9 +202,10 @@ export default function HiddenPictureGame() {
 
   const q = index >= 0 && index < questions.length ? questions[index] : null;
 
-  function say(next: Line) {
+  function say(next: Line, onEnd?: () => void) {
     setLine(next);
-    speak(next.ko);
+    setAt(-1);
+    speakAlong(next.ko.split(" "), setAt, undefined, onEnd);
   }
 
   function goTo(i: number) {
@@ -219,9 +222,17 @@ export default function HiddenPictureGame() {
 
   // 처음: 친구 인사 → 2.5초 뒤 첫 문제
   useEffect(() => {
-    speak(HELLO.ko);
-    timer.current = setTimeout(() => goTo(0), 2500);
+    let moved = false;
+    const start = () => {
+      if (moved) return;
+      moved = true;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => goTo(0), 600);
+    };
+    speakAlong(HELLO.ko.split(" "), setAt, undefined, start);
+    timer.current = setTimeout(start, 8000);
     return () => {
+      moved = true;
       if (timer.current) clearTimeout(timer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -232,9 +243,18 @@ export default function HiddenPictureGame() {
     if (frame === q.frame) {
       setFound(frame);
       setBusy(true);
-      say(right(q));
+      // 칭찬을 끝까지 읽은 뒤 0.6초 쉬고 다음 문제로 간다 (예전엔 2.2초 뒤에 바로 넘어가 "이에요"가 잘렸다).
+      // 소리가 안 나는 환경이면 끝났다는 신호가 안 오니 5초 뒤에는 그냥 넘어간다.
+      let moved = false;
+      const next = () => {
+        if (moved) return;
+        moved = true;
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => goTo(index + 1), 600);
+      };
+      say(right(q), next);
       track("hidden_picture", { q: q.id, misses });
-      timer.current = setTimeout(() => goTo(index + 1), 2200);
+      timer.current = setTimeout(next, 5000);
       return;
     }
     const m = misses + 1;
@@ -255,8 +275,8 @@ export default function HiddenPictureGame() {
       <div className="flex w-full max-w-[640px] items-end gap-2">
         <Image src="/friend.png" alt="" width={44} height={80} className="h-[80px] w-auto shrink-0" />
         <div className="relative min-w-0 flex-1 rounded-2xl bg-white px-3 py-2 text-[#5c3a1c] shadow-lg">
-          <p className="text-lg font-bold leading-snug">{line.ko}</p>
-          <p className="text-sm font-semibold italic text-gray-600">KR: {line.roman}</p>
+          <p className="text-lg font-bold leading-snug"><Words text={line.ko} at={at} /></p>
+          <p className="text-sm font-semibold italic text-gray-600">KR: <Words text={line.roman} at={at} /></p>
           <p className="text-base font-medium text-gray-700">{line.mean[lang]}</p>
           <div className="mt-2 flex items-center gap-2 text-sm">
             {q && !busy && (

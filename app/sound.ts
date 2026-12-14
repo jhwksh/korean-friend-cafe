@@ -36,7 +36,7 @@ export function speak(text: string, voice?: "male", onEnd?: () => void) {
   withVoices(synth, () => {
     const u = koreanUtterance(synth, clean, voice);
     if (onEnd) u.onend = u.onerror = () => onEnd();
-    synth.speak(u);
+    playSoon(synth, u);
   });
 }
 
@@ -61,6 +61,37 @@ function withVoices(synth: SpeechSynthesis, run: () => void) {
 }
 // 페이지가 열리면 바로 목록을 불러오기 시작한다 (처음 누를 때 기다리지 않게)
 if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.getVoices();
+
+// 🛡️ 말이 중간에 끊기지 않게 하는 보호 장치 (크롬 대응)
+// 1) 크롬은 읽는 도중에 말 객체(utterance)를 치워 버리면 말이 끊기고 "끝났다/낱말" 신호도 안 온다 → 읽는 동안 붙잡아 둔다.
+// 2) 멈춤(cancel) 직후 바로 읽기(speak)를 하면 앞부분이 잘린다 → 잠깐(0.08초) 쉬었다가 읽는다.
+// 3) 멈춘 말이 뒤늦게 보내는 "끝났다" 신호가 새 말의 형광펜을 지우지 않게, 지금 읽는 말(current)인지 확인한다.
+const holding = new Set<SpeechSynthesisUtterance>();
+let current: SpeechSynthesisUtterance | null = null;
+let pending: { u: SpeechSynthesisUtterance; timer: ReturnType<typeof setTimeout> } | null = null;
+
+function playSoon(synth: SpeechSynthesis, u: SpeechSynthesisUtterance) {
+  // 아직 읽기 시작도 못 한 앞의 말이 있으면 버린다 (그 말의 "끝났다" 할 일은 그대로 실행해 준다)
+  if (pending) {
+    clearTimeout(pending.timer);
+    const old = pending.u;
+    pending = null;
+    holding.delete(old);
+    old.dispatchEvent(new Event("error"));
+  }
+  current = u;
+  holding.add(u);
+  const release = () => {
+    holding.delete(u);
+  };
+  u.addEventListener("end", release);
+  u.addEventListener("error", release);
+  const timer = setTimeout(() => {
+    pending = null;
+    synth.speak(u);
+  }, 80);
+  pending = { u, timer };
+}
 
 // 한국어 목소리로 읽을 준비 (speak와 speakAlong이 같이 쓴다)
 // voice: "male"이면 남자 목소리를 찾는다(예: 엣지 InJoon). 없으면 기본 목소리 그대로 (억지로 낮추지 않는다)
@@ -132,12 +163,16 @@ function speakWords(
     let at = 0;
     clean.forEach((w, i) => {
       if (!w) return;
-      timers.push(setTimeout(() => onWord(i), at));
+      timers.push(
+        setTimeout(() => {
+          if (current === u) onWord(i); // 멈춘 말의 낱말 신호는 무시
+        }, at),
+      );
       at += (w.replace(/[^\p{Script=Hangul}0-9]/gu, "").length || 1) * 240 + 120;
     });
   };
   u.onboundary = (e) => {
-    if (e.name !== "word") return;
+    if (e.name !== "word" || current !== u) return;
     stopGuess(); // 브라우저가 알려 주면 어림잡기는 그만
     let i = 0;
     while (i + 1 < starts.length && starts[i + 1] <= e.charIndex) i++;
@@ -145,10 +180,10 @@ function speakWords(
   };
   u.onend = u.onerror = () => {
     stopGuess();
-    onWord(-1);
+    if (current === u) onWord(-1); // 멈춘 옛 말이 새 말의 형광펜을 지우지 않게
     onEnd?.();
   };
-  synth.speak(u);
+  playSoon(synth, u);
 }
 
 let ctx: AudioContext | null = null;
