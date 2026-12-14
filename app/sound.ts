@@ -159,7 +159,7 @@ function speakWords(
   const timers: ReturnType<typeof setTimeout>[] = [];
   const stopGuess = () => timers.splice(0).forEach(clearTimeout);
   u.onstart = () => {
-    // 어림잡기: 한 글자에 약 0.24초 (거의 보통 빠르기로 읽으니까)
+    // 어림잡기: 한 글자에 약 0.185초 + 낱말 사이 0.08초 (실제 Google 한국어 목소리 기록에 맞춤)
     let at = 0;
     clean.forEach((w, i) => {
       if (!w) return;
@@ -168,7 +168,7 @@ function speakWords(
           if (current === u) onWord(i); // 멈춘 말의 낱말 신호는 무시
         }, at),
       );
-      at += (w.replace(/[^\p{Script=Hangul}0-9]/gu, "").length || 1) * 240 + 120;
+      at += (w.replace(/[^\p{Script=Hangul}0-9]/gu, "").length || 1) * 185 + 80;
     });
   };
   u.onboundary = (e) => {
